@@ -1,310 +1,241 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/auth_cubit.dart';
-import '../widgets/biometric_dialog.dart';
-import '../widgets/num_pad.dart';
-import '../widgets/pin_dot_indicator.dart';
+import '../widgets/shared_widgets.dart';
 import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
-  final bool biometricAvailable;
-  final bool biometricEnabled;
+  final String userId;
+  final String? displayName;
 
   const LoginPage({
     super.key,
-    required this.biometricAvailable,
-    required this.biometricEnabled,
+    required this.userId,
+    this.displayName,
   });
 
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage>
+class _LoginPageState extends State<LoginPage> {
+  bool _isAuthenticating = false;
+
+  void _authenticate() {
+    context.read<AuthCubit>().loginWithBiometric(widget.userId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<AuthCubit, AuthState>(
+      listener: (context, state) {
+        if (state is AuthLoading || state is AuthVerifying) {
+          setState(() => _isAuthenticating = true);
+        } else {
+          setState(() => _isAuthenticating = false);
+        }
+
+        if (state is AuthAuthenticated) {
+          Navigator.of(context).pushReplacement(
+            PageRouteBuilder(
+              pageBuilder: (_, __, ___) => HomePage(
+                accessToken: state.accessToken,
+                displayName: state.displayName,
+              ),
+              transitionsBuilder: (_, anim, __, child) =>
+                  FadeTransition(opacity: anim, child: child),
+              transitionDuration: const Duration(milliseconds: 400),
+            ),
+          );
+        }
+
+        if (state is AuthError) {
+          setState(() => _isAuthenticating = false);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Row(children: [
+              const Icon(Icons.error_outline, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
+              Expanded(child: Text(state.message)),
+            ]),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: _authenticate,
+            ),
+          ));
+        }
+      },
+      child: BkashScaffold(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const BkashLogo(size: 88),
+              const SizedBox(height: 24),
+              const Text(
+                'bKash',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                widget.displayName != null
+                    ? 'Welcome back, ${widget.displayName}'
+                    : 'Welcome back',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.75),
+                  fontSize: 16,
+                ),
+              ),
+
+              const SizedBox(height: 64),
+
+              // Animated fingerprint button
+              _BiometricButton(
+                isLoading: _isAuthenticating,
+                onTap: _isAuthenticating ? null : _authenticate,
+              ),
+
+              const SizedBox(height: 20),
+              Text(
+                _isAuthenticating
+                    ? 'Verifying with server...'
+                    : 'Touch to sign in with fingerprint',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.7),
+                  fontSize: 14,
+                ),
+              ),
+
+              const Spacer(),
+
+              // Reset / re-register option
+              TextButton(
+                onPressed: () async {
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text('Re-register fingerprint?'),
+                      content: const Text(
+                        'This will delete your current biometric key and '
+                        'ask you to register again.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Re-register'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirm == true && context.mounted) {
+                    context.read<AuthCubit>().logout();
+                  }
+                },
+                child: Text(
+                  'Use a different account',
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.5),
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BiometricButton extends StatefulWidget {
+  final bool isLoading;
+  final VoidCallback? onTap;
+  const _BiometricButton({required this.isLoading, this.onTap});
+
+  @override
+  State<_BiometricButton> createState() => _BiometricButtonState();
+}
+
+class _BiometricButtonState extends State<_BiometricButton>
     with SingleTickerProviderStateMixin {
-  String _pin = '';
-  static const int _pinLength = 5;
-  bool _isShaking = false;
-  late AnimationController _shakeController;
-  late Animation<double> _shakeAnimation;
+  late AnimationController _ctrl;
+  late Animation<double> _scale;
+  late Animation<double> _opacity;
 
   @override
   void initState() {
     super.initState();
-    _shakeController = AnimationController(
+    _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _scale   = Tween(begin: 0.93, end: 1.07).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
     );
-    _shakeAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _shakeController, curve: Curves.elasticIn),
+    _opacity = Tween(begin: 0.6, end: 1.0).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
     );
   }
 
   @override
   void dispose() {
-    _shakeController.dispose();
+    _ctrl.dispose();
     super.dispose();
-  }
-
-  void _onKeyPressed(String key) {
-    if (_pin.length < _pinLength) {
-      setState(() => _pin += key);
-      if (_pin.length == _pinLength) {
-        Future.delayed(const Duration(milliseconds: 150), () {
-          if (mounted) {
-            context.read<AuthCubit>().authenticateWithPin(_pin);
-          }
-        });
-      }
-    }
-  }
-
-  void _onDelete() {
-    if (_pin.isNotEmpty) {
-      setState(() => _pin = _pin.substring(0, _pin.length - 1));
-    }
-  }
-
-  void _shakeAndReset() {
-    setState(() => _isShaking = true);
-    _shakeController.forward().then((_) {
-      _shakeController.reset();
-      if (mounted) {
-        setState(() {
-          _pin = '';
-          _isShaking = false;
-        });
-      }
-    });
-  }
-
-  void _showBiometricDialog() {
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.7),
-      builder: (dialogContext) => BiometricDialog(
-        onAuthenticate: () {
-          Navigator.of(dialogContext).pop();
-          context.read<AuthCubit>().authenticateWithBiometric();
-        },
-        onCancel: () => Navigator.of(dialogContext).pop(),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // Always show the fingerprint button — if device has no biometric,
-    // the system will show a helpful error when tapped.
-    const showBiometric = true;
-
-    return BlocListener<AuthCubit, AuthState>(
-      listener: (context, state) {
-        if (state is AuthSuccess) {
-          Navigator.of(context).pushReplacement(
-            PageRouteBuilder(
-              pageBuilder: (_, __, ___) =>
-                  HomePage(authMethod: state.method),
-              transitionsBuilder: (_, animation, __, child) {
-                return FadeTransition(opacity: animation, child: child);
-              },
-              transitionDuration: const Duration(milliseconds: 400),
-            ),
-          );
-        } else if (state is AuthError) {
-          _shakeAndReset();
-          _showErrorSnackBar(state.message);
-        } else if (state is AuthLoading) {
-          // Loading handled inline
-        }
-      },
-      child: Scaffold(
-        body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFE2136E), Color(0xFF8B0050)],
-              stops: [0.0, 1.0],
-            ),
-          ),
-          child: SafeArea(
-            child: Column(
-              children: [
-                const SizedBox(height: 48),
-
-                // bKash Logo
-                _buildLogo(),
-                const SizedBox(height: 20),
-
-                const Text(
-                  'bKash',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Enter your PIN to continue',
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.75),
-                    fontSize: 15,
-                  ),
-                ),
-
-                const SizedBox(height: 48),
-
-                // PIN dots with shake
-                _buildShakingDots(),
-
-                const SizedBox(height: 12),
-
-                // Loading indicator
-                BlocBuilder<AuthCubit, AuthState>(
-                  builder: (context, state) {
-                    if (state is AuthLoading) {
-                      return SizedBox(
-                        height: 3,
-                        width: 120,
-                        child: LinearProgressIndicator(
-                          backgroundColor: Colors.white.withOpacity(0.2),
-                          valueColor: const AlwaysStoppedAnimation(Colors.white),
-                        ),
-                      );
-                    }
-                    return const SizedBox(height: 3);
-                  },
-                ),
-
-                const Spacer(),
-
-                // Fingerprint button (only if biometric enabled)
-                if (showBiometric) ...[
-                  _buildBiometricButton(),
-                  const SizedBox(height: 20),
-                ],
-
-                // Number pad
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: NumPad(
-                    onKeyPressed: _onKeyPressed,
-                    onDelete: _onDelete,
-                    showBiometric: showBiometric,
-                    onBiometric: _showBiometricDialog,
-                  ),
-                ),
-
-                const SizedBox(height: 36),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLogo() {
-    return Container(
-      width: 80,
-      height: 80,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.25),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: const Center(
-        child: Text(
-          'b',
-          style: TextStyle(
-            color: Color(0xFFE2136E),
-            fontSize: 44,
-            fontWeight: FontWeight.bold,
-            fontStyle: FontStyle.italic,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildShakingDots() {
-    return AnimatedBuilder(
-      animation: _shakeAnimation,
-      builder: (context, child) {
-        final dx = _isShaking
-            ? ((_shakeAnimation.value * 8) % 2 == 0 ? 1 : -1) *
-                _shakeAnimation.value *
-                10
-            : 0.0;
-        return Transform.translate(
-          offset: Offset(dx, 0),
-          child: child,
-        );
-      },
-      child: PinDotIndicator(
-        pinLength: _pinLength,
-        currentLength: _pin.length,
-        maxLength: _pinLength,
-      ),
-    );
-  }
-
-  Widget _buildBiometricButton() {
     return GestureDetector(
-      onTap: _showBiometricDialog,
-      child: Column(
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white.withOpacity(0.15),
-              border: Border.all(color: Colors.white.withOpacity(0.3)),
-            ),
-            child: const Icon(
-              Icons.fingerprint,
-              color: Colors.white,
-              size: 30,
+      onTap: widget.onTap,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) => Transform.scale(
+          scale: widget.isLoading ? 1.0 : _scale.value,
+          child: Opacity(
+            opacity: widget.isLoading ? 1.0 : _opacity.value,
+            child: Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withOpacity(
+                  widget.isLoading ? 0.28 : 0.18,
+                ),
+                border: Border.all(
+                  color: Colors.white.withOpacity(0.5),
+                  width: 2.5,
+                ),
+              ),
+              child: widget.isLoading
+                  ? const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        valueColor: AlwaysStoppedAnimation(Colors.white),
+                      ),
+                    )
+                  : const Icon(
+                      Icons.fingerprint,
+                      size: 68,
+                      color: Colors.white,
+                    ),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Use fingerprint',
-            style: TextStyle(
-              color: Colors.white.withOpacity(0.7),
-              fontSize: 12,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showErrorSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 18),
-            const SizedBox(width: 8),
-            Expanded(child: Text(message)),
-          ],
         ),
-        backgroundColor: Colors.red.shade700,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        duration: const Duration(seconds: 2),
       ),
     );
   }

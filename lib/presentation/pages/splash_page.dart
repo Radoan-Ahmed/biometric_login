@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/auth_cubit.dart';
+import '../widgets/shared_widgets.dart';
 import 'login_page.dart';
-import 'pin_setup_page.dart';
+import 'registration_page.dart';
 
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
@@ -13,36 +14,34 @@ class SplashPage extends StatefulWidget {
 
 class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animController;
-  late Animation<double> _fadeAnim;
-  late Animation<double> _scaleAnim;
+  late AnimationController _ctrl;
+  late Animation<double> _fade;
+  late Animation<double> _scale;
 
   @override
   void initState() {
     super.initState();
-
-    _animController = AnimationController(
+    _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 800),
     );
-
-    _fadeAnim = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.easeIn),
+    _fade  = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeIn),
     );
-    _scaleAnim = Tween<double>(begin: 0.7, end: 1).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.elasticOut),
+    _scale = Tween<double>(begin: 0.7, end: 1).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut),
     );
+    _ctrl.forward();
 
-    _animController.forward();
-
-    Future.delayed(const Duration(milliseconds: 1600), () {
+    // Initialize after animation starts
+    Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) context.read<AuthCubit>().initialize();
     });
   }
 
   @override
   void dispose() {
-    _animController.dispose();
+    _ctrl.dispose();
     super.dispose();
   }
 
@@ -50,93 +49,51 @@ class _SplashPageState extends State<SplashPage>
   Widget build(BuildContext context) {
     return BlocListener<AuthCubit, AuthState>(
       listener: (context, state) {
-        Widget page;
+        Widget? page;
 
-        if (state is AuthNeedsPinSetup) {
-          page = const PinSetupPage();
-        } else if (state is AuthReady) {
+        if (state is AuthNeedsRegistration) {
+          page = const RegistrationPage();
+        } else if (state is AuthNeedsLogin) {
           page = LoginPage(
-            biometricAvailable: state.biometricAvailable,
-            biometricEnabled: state.biometricEnabled,
+            userId: state.userId,
+            displayName: state.displayName,
           );
-        } else {
-          return; // Still loading
+        } else if (state is AuthRegistered) {
+          page = LoginPage(userId: state.userId);
         }
 
-        Navigator.of(context).pushReplacement(
-          PageRouteBuilder(
-            pageBuilder: (_, __, ___) => page,
-            transitionsBuilder: (_, animation, __, child) {
-              return FadeTransition(opacity: animation, child: child);
-            },
-            transitionDuration: const Duration(milliseconds: 500),
-          ),
-        );
+        if (page != null) {
+          Navigator.of(context).pushReplacement(PageRouteBuilder(
+            pageBuilder: (_, __, ___) => page!,
+            transitionsBuilder: (_, anim, __, child) =>
+                FadeTransition(opacity: anim, child: child),
+            transitionDuration: const Duration(milliseconds: 450),
+          ));
+        }
       },
-      child: Scaffold(
-        body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFE2136E), Color(0xFF9C0D50)],
-            ),
-          ),
-          child: Center(
-            child: FadeTransition(
-              opacity: _fadeAnim,
-              child: ScaleTransition(
-                scale: _scaleAnim,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(28),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.25),
-                            blurRadius: 30,
-                            offset: const Offset(0, 12),
-                          ),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'b',
-                          style: TextStyle(
-                            color: Color(0xFFE2136E),
-                            fontSize: 58,
-                            fontWeight: FontWeight.bold,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'bKash',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 34,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Simple. Fast. Secure.',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.7),
-                        fontSize: 15,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ],
-                ),
+      child: BkashScaffold(
+        child: Center(
+          child: FadeTransition(
+            opacity: _fade,
+            child: ScaleTransition(
+              scale: _scale,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const BkashLogo(size: 100),
+                  const SizedBox(height: 24),
+                  const Text('bKash',
+                    style: TextStyle(
+                      color: Colors.white, fontSize: 36,
+                      fontWeight: FontWeight.bold, letterSpacing: 2,
+                    )),
+                  const SizedBox(height: 8),
+                  Text('Simple. Fast. Secure.',
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.65),
+                      fontSize: 15, letterSpacing: 1,
+                    )),
+                ],
               ),
             ),
           ),

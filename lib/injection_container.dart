@@ -1,56 +1,42 @@
 import 'package:get_it/get_it.dart';
-import 'package:local_auth/local_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'data/datasources/auth_local_datasource.dart';
+import 'data/datasources/auth_remote_datasource.dart';
 import 'data/repositories/auth_repository_impl.dart';
 import 'domain/repositories/auth_repository.dart';
-import 'domain/usecases/biometric_usecases.dart';
-import 'domain/usecases/login_with_biometric.dart';
-import 'domain/usecases/login_with_pin.dart';
-import 'domain/usecases/setup_pin.dart';
+import 'domain/usecases/auth_usecases.dart';
+import 'core/network/api_client.dart';
 import 'presentation/bloc/auth_cubit.dart';
 
 final sl = GetIt.instance;
 
 Future<void> initDependencies() async {
   // External
-  final sharedPreferences = await SharedPreferences.getInstance();
-  sl.registerLazySingleton(() => sharedPreferences);
-  sl.registerLazySingleton(() => LocalAuthentication());
+  sl.registerLazySingleton(() => ApiClient());
 
-  // Data Sources
-  sl.registerLazySingleton<AuthLocalDataSource>(
-    () => AuthLocalDataSourceImpl(
-      sharedPreferences: sl(),
-      localAuth: sl(),
-    ),
+  // Data sources
+  sl.registerLazySingleton<AuthRemoteDataSource>(
+    () => AuthRemoteDataSourceImpl(dio: sl<ApiClient>().dio),
   );
 
   // Repositories
   sl.registerLazySingleton<AuthRepository>(
-    () => AuthRepositoryImpl(localDataSource: sl()),
+    () => AuthRepositoryImpl(remoteDataSource: sl()),
   );
 
-  // Use Cases
-  sl.registerLazySingleton(() => LoginWithPin(sl()));
-  sl.registerLazySingleton(() => LoginWithBiometric(sl()));
-  sl.registerLazySingleton(() => SetupPin(sl()));
-  sl.registerLazySingleton(() => CheckPinSet(sl()));
-  sl.registerLazySingleton(() => CheckBiometricAvailability(sl()));
-  sl.registerLazySingleton(() => CheckBiometricEnabled(sl()));
-  sl.registerLazySingleton(() => EnableBiometric(sl()));
+  // Use cases
+  sl.registerLazySingleton(() => RegisterBiometric(sl()));
+  sl.registerLazySingleton(() => GetChallenge(sl()));
+  sl.registerLazySingleton(() => VerifyBiometric(sl()));
+  sl.registerLazySingleton(() => CheckRegistration(sl()));
+  sl.registerLazySingleton(() => GetSavedUserId(sl()));
+  sl.registerLazySingleton(() => LogoutUseCase(sl()));
 
-  // Cubits
-  sl.registerFactory(
-    () => AuthCubit(
-      loginWithPin: sl(),
-      loginWithBiometric: sl(),
-      setupPin: sl(),
-      checkPinSet: sl(),
-      checkBiometricAvailability: sl(),
-      checkBiometricEnabled: sl(),
-      enableBiometric: sl(),
-    ),
-  );
+  // Cubit
+  sl.registerFactory(() => AuthCubit(
+    registerBiometric: sl(),
+    getChallenge: sl(),
+    verifyBiometric: sl(),
+    checkRegistration: sl(),
+    getSavedUserId: sl(),
+    logoutUseCase: sl(),
+  ));
 }

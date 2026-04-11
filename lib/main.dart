@@ -9,19 +9,15 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initDependencies();
 
-  // Lock to portrait
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Transparent status bar
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ),
-  );
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+  ));
 
   runApp(const BkashApp());
 }
@@ -38,11 +34,8 @@ class BkashApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFFE2136E),
-          ),
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFE2136E)),
           fontFamily: 'Roboto',
-          scaffoldBackgroundColor: const Color(0xFFF5F5F5),
         ),
         home: const SplashPage(),
       ),

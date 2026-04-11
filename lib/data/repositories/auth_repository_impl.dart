@@ -1,28 +1,42 @@
 import 'package:dartz/dartz.dart';
 import '../../core/error/failures.dart';
+import '../../core/utils/secure_storage.dart';
 import '../../domain/entities/auth_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../datasources/auth_local_datasource.dart';
+import '../datasources/auth_remote_datasource.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
-  final AuthLocalDataSource localDataSource;
+  final AuthRemoteDataSource remoteDataSource;
 
-  AuthRepositoryImpl({required this.localDataSource});
+  AuthRepositoryImpl({required this.remoteDataSource});
 
   @override
-  Future<Either<Failure, AuthEntity>> loginWithPin(String pin) async {
+  Future<Either<Failure, String>> registerBiometric({
+    required String phone,
+    String? email,
+    String? name,
+  }) async {
     try {
-      final success = await localDataSource.loginWithPin(pin);
-      if (success) {
-        return Right(const AuthEntity(
-          isAuthenticated: true,
-          userId: 'user_01',
-          method: AuthMethod.pin,
-        ));
-      } else {
-        return const Left(PinFailure(message: 'Incorrect PIN. Please try again.'));
-      }
-    } on PinFailure catch (e) {
+      // Step 1: generate keypair in Secure Enclave (triggers fingerprint)
+      final publicKey = await remoteDataSource.createBiometricKeys();
+
+      // Step 2: send publicKey to backend → get userId
+      final userId = await remoteDataSource.registerOnServer(
+        publicKey: publicKey,
+        phone: phone,
+        email: email,
+        name: name,
+      );
+
+      // Step 3: persist userId and registration flag locally
+      await SecureStorage.saveUserId(userId);
+      await SecureStorage.saveRegistrationStatus(true);
+      await SecureStorage.saveUserInfo(phone: phone, email: email, name: name);
+
+      return Right(userId);
+    } on BiometricFailure catch (e) {
+      return Left(e);
+    } on NetworkFailure catch (e) {
       return Left(e);
     } catch (e) {
       return Left(AuthFailure(message: e.toString()));
@@ -30,72 +44,92 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<Either<Failure, AuthEntity>> loginWithBiometric() async {
+  Future<Either<Failure, String>> getChallenge(String userId) async {
     try {
-      final success = await localDataSource.loginWithBiometric();
-      if (success) {
-        return Right(const AuthEntity(
-          isAuthenticated: true,
-          userId: 'user_01',
-          method: AuthMethod.biometric,
-        ));
-      } else {
-        return const Left(BiometricFailure(message: 'Biometric authentication failed.'));
-      }
-    } on BiometricFailure catch (e) {
+      final nonce = await remoteDataSource.getChallenge(userId);
+      return Right(nonce);
+    } on NetworkFailure catch (e) {
       return Left(e);
     } catch (e) {
-      return Left(BiometricFailure(message: e.toString()));
+      return Left(NetworkFailure(message: e.toString()));
     }
   }
 
   @override
-  Future<Either<Failure, bool>> setupPin(String pin) async {
+  Future<Either<Failure, AuthTokenEntity>> verifyBiometric({
+    required String userId,
+    required String nonce,
+  }) async {
     try {
-      await localDataSource.setupPin(pin);
+      // Sign nonce with private key (triggers fingerprint prompt)
+      final signature = await remoteDataSource.signChallenge(nonce);
+
+      // Send signature to backend
+      final data = await remoteDataSource.verifySignature(
+        userId: userId,
+        nonce: nonce,
+        signature: signature,
+      );
+
+      final accessToken  = data['accessToken']  as String;
+      final refreshToken = data['refreshToken'] as String;
+      final expiresIn    = data['expiresIn']?.toString() ?? '15m';
+      final userData     = data['user'] as Map<String, dynamic>;
+
+      // Persist tokens securely
+      await SecureStorage.saveAccessToken(accessToken);
+      await SecureStorage.saveRefreshToken(refreshToken);
+
+      final entity = AuthTokenEntity(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        expiresIn: expiresIn,
+        user: UserEntity(
+          id: userData['id'] as String,
+          phone: userData['phone'] as String?,
+          email: userData['email'] as String?,
+          name: userData['name'] as String?,
+        ),
+      );
+
+      return Right(entity);
+    } on BiometricFailure catch (e) {
+      return Left(e);
+    } on NetworkFailure catch (e) {
+      return Left(e);
+    } catch (e) {
+      return Left(AuthFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, String>> refreshToken(String refreshToken) async {
+    try {
+      final newToken = await remoteDataSource.refreshToken(refreshToken);
+      await SecureStorage.saveAccessToken(newToken);
+      return Right(newToken);
+    } on NetworkFailure catch (e) {
+      return Left(e);
+    } catch (e) {
+      return Left(NetworkFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, bool>> logout(String refreshToken) async {
+    try {
+      await remoteDataSource.logout(refreshToken);
+      await SecureStorage.clearAll();
       return const Right(true);
     } catch (e) {
-      return Left(StorageFailure(message: e.toString()));
+      await SecureStorage.clearAll();
+      return const Right(true); // always clear locally
     }
   }
 
   @override
-  Future<Either<Failure, bool>> isPinSet() async {
-    try {
-      final result = await localDataSource.isPinSet();
-      return Right(result);
-    } catch (e) {
-      return Left(StorageFailure(message: e.toString()));
-    }
-  }
+  Future<bool> isRegistered() => SecureStorage.isRegistered();
 
   @override
-  Future<Either<Failure, bool>> isBiometricAvailable() async {
-    try {
-      final result = await localDataSource.isBiometricAvailable();
-      return Right(result);
-    } catch (e) {
-      return Left(BiometricFailure(message: e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, bool>> isBiometricEnabled() async {
-    try {
-      final result = await localDataSource.isBiometricEnabled();
-      return Right(result);
-    } catch (e) {
-      return Left(StorageFailure(message: e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, bool>> enableBiometric(bool enable) async {
-    try {
-      await localDataSource.enableBiometric(enable);
-      return Right(enable);
-    } catch (e) {
-      return Left(StorageFailure(message: e.toString()));
-    }
-  }
+  Future<String?> getSavedUserId() => SecureStorage.getUserId();
 }
