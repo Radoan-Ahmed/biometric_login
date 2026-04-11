@@ -15,6 +15,8 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
 
+  //commint
+
   // Transparent status bar
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
